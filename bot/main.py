@@ -58,14 +58,16 @@ GEMINI_API_KEY = require("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 # Used automatically if the main model keeps failing with a temporary error.
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.6-flash")
+# How long to wait for one Gemini request before giving up and retrying.
+GEMINI_TIMEOUT_SECONDS = int(os.getenv("GEMINI_TIMEOUT_SECONDS", "20"))
 # During the hackathon every report is test data, so label it honestly.
 MARK_AS_SYNTHETIC = os.getenv("MARK_AS_SYNTHETIC", "true").lower() == "true"
 
-# Give up on a stuck request after 40 seconds (the value is in milliseconds) so the
-# retry logic can try again, instead of waiting for minutes.
+# Give up on a stuck request after GEMINI_TIMEOUT_SECONDS (the SDK wants milliseconds)
+# so the retry logic can try again, instead of waiting for minutes.
 gemini = genai.Client(
     api_key=GEMINI_API_KEY,
-    http_options=types.HttpOptions(timeout=40_000),
+    http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT_SECONDS * 1000),
 )
 supabase = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
 
@@ -168,7 +170,7 @@ def run_triage(text, audio, mime) -> TriageResult:
     response = None
     last_error = None
     for model in (GEMINI_MODEL, GEMINI_FALLBACK_MODEL):
-        for attempt in range(3):
+        for attempt in range(2):
             try:
                 response = gemini.models.generate_content(
                     model=model, contents=contents, config=config
