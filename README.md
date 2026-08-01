@@ -35,6 +35,16 @@ Voice note or text (Telegram)
 - Reports are marked `is_synthetic` while the project is in demo mode.
 - Use made-up data only. Do not send real patient information.
 
+## Safety behaviour
+
+- **Fixed symptom list:** the AI must pick symptoms from a fixed vocabulary (`bot/symptoms.py`), and the code cleans up spellings. This keeps reports comparable, so counting similar reports works.
+- **Emergencies:** for urgent cases (for example a snake bite or heavy bleeding) the bot tells the user to go to a health facility or call 999 or 112, and does not ask them to resend their message.
+- **Emotional distress:** if a message shows distress or thoughts of self-harm, the bot replies with a fixed, caring message that includes Befrienders Kenya's number and the emergency numbers. These messages are never saved as health reports.
+- **Off-topic messages** get a polite reply and are never saved.
+- **No medicine names or doses** are given.
+- **Limits:** text length and voice note length are capped, and a rate limit protects the AI quota.
+- **Unsupported messages** (photos, stickers, files) get a short reply asking for a voice note or text. The bot ignores group chats.
+
 ## Tech stack
 
 | Part | Tool |
@@ -50,10 +60,14 @@ Voice note or text (Telegram)
 ```
 sauti-ya-afya/
   bot/
-    main.py         Telegram bot: voice and text, Gemini call, saving reports
-    areas.py        Known towns with approximate coordinates
+    main.py           Telegram bot: voice and text, Gemini call, saving reports
+    areas.py          Known towns with approximate coordinates
+    symptoms.py       Fixed symptom vocabulary and normalizer
+    ratelimit.py      Small in-memory rate limiter
+    test_pipeline.py  Runs test messages and recordings through the AI, without Telegram
   dashboard/        Flutter Web dashboard (in progress)
   requirements.txt  Python dependencies
+  DEMO_CHECKLIST.md Checklist for the demo night
   README.md
 ```
 
@@ -78,13 +92,19 @@ GEMINI_API_KEY=
 Optional settings:
 
 ```
-GEMINI_MODEL=gemini-3.8-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_FALLBACK_MODEL=gemini-3.6-flash
+GEMINI_TIMEOUT_SECONDS=20
 DEFAULT_LANGUAGE=en
 MARK_AS_SYNTHETIC=true
+RATE_LIMIT_PER_MINUTE=6
+GLOBAL_LIMIT_PER_MINUTE=20
+MAX_TEXT_CHARS=600
 ```
 
-`DEFAULT_LANGUAGE` is used for fixed messages before the bot knows the user's language (`en` or `sw`).
+- `DEFAULT_LANGUAGE` is used for fixed messages before the bot knows the user's language (`en` or `sw`).
+- The rate limits protect the free AI quota: messages per chat per minute, and messages overall per minute. Check your own limits in Google AI Studio and adjust.
+- Model names change often. If one is slow or busy, pick another from Google AI Studio.
 
 ### 3. Database table
 In the Supabase **SQL Editor**, run:
@@ -135,9 +155,23 @@ cd dashboard
 flutter run -d chrome
 ```
 
+## Testing the AI pipeline
+
+Run the built-in test messages (Swahili, English, Sheng, no town, emergencies, distress, off-topic) and any recordings in `test_audio/` without using Telegram:
+
+```
+python bot/test_pipeline.py
+```
+
+Add `--texts` or `--audio` to run only one part. Nothing is saved to Supabase unless you add `--save`. Read the output yourself: AI answers can vary between runs.
+
 ## Roadmap
 - [x] Telegram bot for voice and text
 - [x] Symptom extraction and safe one-language replies
+- [x] Fixed symptom vocabulary
+- [x] Emergency, distress and off-topic handling
+- [x] Rate limits, input limits and unsupported message handling
+- [x] More towns around Meru, Tharaka-Nithi, Embu and Taita-Taveta
 - [x] Anonymous reports saved to Supabase
 - [ ] Flutter dashboard with a live map of reports
 - [ ] Cluster alert (for example, 5 or more similar reports in one area within 72 hours)
