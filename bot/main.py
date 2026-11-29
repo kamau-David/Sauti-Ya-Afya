@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Literal
 
+import httpcore
 import httpx
 from dotenv import load_dotenv
 from google import genai
@@ -41,6 +42,10 @@ logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=loggin
 # httpx logs full request URLs at INFO level, and Telegram URLs contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("sauti")
+
+# Network problems worth retrying (timeouts, dropped connections). The Gemini SDK can
+# let either httpx or httpcore errors through, so we catch both.
+NETWORK_ERRORS = (httpx.TransportError, httpcore.TimeoutException, httpcore.NetworkError)
 
 
 def require(name: str) -> str:
@@ -176,7 +181,7 @@ def run_triage(text, audio, mime) -> TriageResult:
                     model=model, contents=contents, config=config
                 )
                 break
-            except (genai_errors.APIError, httpx.TimeoutException) as exc:
+            except (genai_errors.APIError, *NETWORK_ERRORS) as exc:
                 last_error = exc
                 code = getattr(exc, "code", None)  # None means a timeout
                 if code is None or code in (429, 500, 503, 504):
