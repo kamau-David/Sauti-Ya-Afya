@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Literal
 
+import httpx
 from dotenv import load_dotenv
 from google import genai
 from google.genai import errors as genai_errors
@@ -60,7 +61,12 @@ GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.6-flash")
 # During the hackathon every report is test data, so label it honestly.
 MARK_AS_SYNTHETIC = os.getenv("MARK_AS_SYNTHETIC", "true").lower() == "true"
 
-gemini = genai.Client(api_key=GEMINI_API_KEY)
+# Give up on a stuck request after 40 seconds (the value is in milliseconds) so the
+# retry logic can try again, instead of waiting for minutes.
+gemini = genai.Client(
+    api_key=GEMINI_API_KEY,
+    http_options=types.HttpOptions(timeout=40_000),
+)
 supabase = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
 
 MAX_VOICE_SECONDS = 60
@@ -168,10 +174,14 @@ def run_triage(text, audio, mime) -> TriageResult:
                     model=model, contents=contents, config=config
                 )
                 break
-            except genai_errors.APIError as exc:
+            except (genai_errors.APIError, httpx.TimeoutException) as exc:
                 last_error = exc
-                if exc.code in (429, 500, 503, 504):
-                    log.warning("%s returned %s (attempt %d), retrying", model, exc.code, attempt + 1)
+                code = getattr(exc, "code", None)  # None means a timeout
+                if code is None or code in (429, 500, 503, 504):
+                    log.warning(
+                        "%s failed with %s (attempt %d), retrying",
+                        model, code or type(exc).__name__, attempt + 1,
+                    )
                     time.sleep(2 * (attempt + 1))
                     continue
                 raise
@@ -211,8 +221,10 @@ async def process(update: Update, input_type: str, text=None, audio=None, mime=N
     except Exception:
         pass  # the "typing..." indicator is only cosmetic, never fail because of it
 
+    t0 = time.perf_counter()
     try:
         result = await asyncio.to_thread(run_triage, text, audio, mime)
+        log.info("Gemini took %.1f s", time.perf_counter() - t0)
     except Exception as exc:  # log the error type only, never message content
         log.error("Triage failed: %s", type(exc).__name__)
         await msg.reply_text(say(msg.chat_id, "error"))
@@ -223,9 +235,12 @@ async def process(update: Update, input_type: str, text=None, audio=None, mime=N
     area = match_area(result.area)
 
     if result.symptoms and area:
+        t1 = time.perf_counter()
         try:
             await asyncio.to_thread(save_report, result, area, input_type)
-            log.info("Saved a %s report for %s", input_type, area)
+            log.info(
+                "Saved a %s report for %s in %.1f s", input_type, area, time.perf_counter() - t1
+            )
         except Exception as exc:
             log.error("Saving report failed: %s", type(exc).__name__)
     elif result.symptoms:
