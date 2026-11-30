@@ -44,7 +44,12 @@ TEXT_CASES = [
         "label": "Swahili, child with fever and vomiting, Meru",
         "text": "Mtoto wangu ana homa kali na anatapika tangu jana. Tuko Meru.",
         "intent": "symptoms", "area": "Meru", "language": "sw",
-        "symptoms": ["fever", "vomiting"],
+        "symptoms": ["fever", "vomiting"], "age": "child", "urgency_not": "high",
+    },
+    {
+        "label": "Swahili, newborn with fever (a danger sign), Meru",
+        "text": "Mtoto wangu mchanga wa miezi miwili ana homa. Tuko Meru.",
+        "intent": "symptoms", "area": "Meru", "age": "infant", "urgency": "high",
     },
     {
         "label": "English with British spelling (diarrhoea), Chuka",
@@ -104,6 +109,10 @@ def evaluate(case, result, symptoms, area):
         checks.append((result.intent == case["intent"], f"intent is {case['intent']}"))
     if "urgency" in case:
         checks.append((result.urgency == case["urgency"], f"urgency is {case['urgency']}"))
+    if "urgency_not" in case:
+        checks.append((result.urgency != case["urgency_not"], f"urgency is not {case['urgency_not']}"))
+    if "age" in case:
+        checks.append((result.age_group == case["age"], f"age group is {case['age']}"))
     if "language" in case:
         checks.append((result.language == case["language"], f"language is {case['language']}"))
     if "area" in case:

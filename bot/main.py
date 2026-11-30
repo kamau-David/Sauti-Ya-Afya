@@ -209,13 +209,17 @@ Return JSON with these fields:
 - symptoms: ONLY terms from this exact list: {", ".join(SYMPTOMS)}.
   Use "other" for a symptom that is not on the list. Never invent new terms or use
   different spellings. Empty list if no symptoms are described.
-- age_group: "infant", "child", "adult", "elderly", or "unknown" for the person who is sick.
+- age_group: for the person who is sick. "infant" ONLY if the user says baby, newborn, or an
+  age under 1 year (for example "mtoto mchanga", "mtoto wa miezi mitatu", "baby", "infant").
+  The Swahili word "mtoto" on its own means "child", so use "child" (ages 1 to 12).
+  Otherwise "adult", "elderly", or "unknown" when the age is not clear.
 - area: the town the person is in, copied EXACTLY from this list: {", ".join(AREAS)}.
   If the town is not in the list or is not mentioned, use "unknown".
-- urgency: "high" for danger signs (difficulty breathing, chest pain, snake bite, heavy
-  bleeding, seizures, unconsciousness, severe dehydration, high fever in an infant,
-  pregnancy with bleeding or severe pain). "medium" if it has lasted more than 2 days or
-  involves a young child or an elderly person. Otherwise "low".
+- urgency: "high" ONLY when there is a danger sign: difficulty breathing, chest pain, snake
+  bite, heavy bleeding, seizures, unconsciousness, severe dehydration, any fever in an
+  infant, or pregnancy with bleeding or severe pain. Fever, vomiting or diarrhea in a
+  child or adult WITHOUT a danger sign is never "high". Use "medium" if it has lasted
+  more than 2 days or involves a child or an elderly person. Otherwise "low".
 - language: "sw" if the user spoke or wrote Swahili or Sheng (even with some English words
   mixed in), "en" if they used English.
 - reply: a calm, short message (under 80 words) written entirely in that ONE language.
