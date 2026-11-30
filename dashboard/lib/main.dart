@@ -1,122 +1,166 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-void main() {
-  runApp(const MyApp());
+import 'report.dart';
+
+// These come from env.json when you start the app (see README). Only the
+// PUBLISHABLE key belongs here, never the secret key.
+const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+const _supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  if (_supabaseUrl.isEmpty || _supabaseKey.isEmpty) {
+    runApp(const _MessageApp(
+      'Missing Supabase settings.\n\nStart the app with:\n'
+      'flutter run -d chrome --dart-define-from-file=env.json',
+    ));
+    return;
+  }
+
+  await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseKey);
+  runApp(const DashboardApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class DashboardApp extends StatelessWidget {
+  const DashboardApp({super.key});
 
-  // This widget is the root of your application.
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Demo',
+      title: 'Sauti ya Afya',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+        useMaterial3: true,
+        colorSchemeSeed: Colors.teal,
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: const ReportsPage(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
+/// Step 1: prove the connection by listing the newest reports, live.
+class ReportsPage extends StatefulWidget {
+  const ReportsPage({super.key});
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<ReportsPage> createState() => _ReportsPageState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
-
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
-  }
+class _ReportsPageState extends State<ReportsPage> {
+  // A realtime stream: new rows saved by the bot appear without a refresh.
+  late final Stream<List<Report>> _reports = Supabase.instance.client
+      .from('reports')
+      .stream(primaryKey: ['id'])
+      .order('created_at', ascending: false)
+      .limit(100)
+      .map((rows) => rows.map(Report.fromMap).toList());
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
     return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
+      appBar: AppBar(title: const Text('Sauti ya Afya: live reports')),
+      body: StreamBuilder<List<Report>>(
+        stream: _reports,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return _Centered('Could not load reports:\n${snapshot.error}');
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final reports = snapshot.data!;
+          if (reports.isEmpty) {
+            return const _Centered('No reports yet. Send the bot a message with a town.');
+          }
+          return ListView.separated(
+            itemCount: reports.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (context, i) => _ReportTile(report: reports[i]),
+          );
+        },
       ),
     );
   }
+}
+
+class _ReportTile extends StatelessWidget {
+  const _ReportTile({required this.report});
+
+  final Report report;
+
+  @override
+  Widget build(BuildContext context) {
+    final details = [
+      report.ageGroup ?? 'unknown age',
+      report.inputType,
+      _formatTime(report.createdAt),
+      if (report.isSynthetic) 'test data',
+    ].join(' • ');
+
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: _urgencyColor(report.urgency),
+        child: Text(
+          (report.urgency ?? '?').substring(0, 1).toUpperCase(),
+          style: const TextStyle(color: Colors.white),
+        ),
+      ),
+      title: Text('${report.area ?? 'Unknown town'}: ${report.symptoms.join(', ')}'),
+      subtitle: Text(details),
+    );
+  }
+}
+
+class _Centered extends StatelessWidget {
+  const _Centered(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(text, textAlign: TextAlign.center),
+      ),
+    );
+  }
+}
+
+class _MessageApp extends StatelessWidget {
+  const _MessageApp(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(body: _Centered(message)),
+    );
+  }
+}
+
+Color _urgencyColor(String? urgency) {
+  switch (urgency) {
+    case 'high':
+      return Colors.red.shade700;
+    case 'medium':
+      return Colors.orange.shade800;
+    case 'low':
+      return Colors.green.shade700;
+    default:
+      return Colors.grey;
+  }
+}
+
+String _formatTime(DateTime t) {
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${t.day} ${months[t.month - 1]}, ${two(t.hour)}:${two(t.minute)}';
 }
